@@ -4,6 +4,8 @@
 
 mod panel;
 mod sensors;
+mod settings;
+mod ui;
 mod win;
 
 use std::time::{Duration, Instant};
@@ -113,6 +115,18 @@ fn main() {
         None => std::process::exit(0),
     };
 
+    settings::load();
+    if o.unit == TempUnit::Fahrenheit {
+        settings::set_fahrenheit(true);
+    }
+
+    // 패널 루프는 별도 스레드, 메인 스레드는 트레이 메시지 루프
+    std::thread::spawn(move || panel_loop(s, o.frame_ms, o.sensor_ms, o.display_mode));
+    let _ = ui::run();
+    std::process::exit(0);
+}
+
+fn panel_loop(mut s: sensors::Sensors, frame_ms: u64, sensor_ms: u64, display_mode: u8) {
     let mut dev: Option<panel::Panel> = None;
     let mut next_probe = Instant::now();
     let mut next_sensor = Instant::now();
@@ -121,18 +135,31 @@ fn main() {
         let now = Instant::now();
         if now >= next_sensor {
             r = s.refresh();
-            next_sensor = now + Duration::from_millis(o.sensor_ms);
+            next_sensor = now + Duration::from_millis(sensor_ms);
         }
         if dev.is_none() && now >= next_probe {
             dev = panel::Panel::find();
             next_probe = now + Duration::from_secs(2);
         }
         if let Some(p) = &dev {
-            let frame = pack(&r, o.unit, o.display_mode, &now_local());
+            let frame = build_frame(&r, display_mode);
             if !p.write(&frame) {
                 dev = None; // 절전/분리 등. 2초 뒤 재탐색
             }
         }
-        std::thread::sleep(Duration::from_millis(o.frame_ms));
+        ui::PANEL_CONNECTED.store(dev.is_some(), std::sync::atomic::Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(frame_ms));
     }
+}
+
+/// 현재 설정을 반영한 프레임. 모든 PID 공통 방식:
+/// CPU 표시 항목이 "사용률"이면 CPU 온도 자리(오프셋 3, 4)에 사용률을 넣는다.
+fn build_frame(r: &th240::Readings, display_mode: u8) -> [u8; 64] {
+    let unit = if settings::fahrenheit() { TempUnit::Fahrenheit } else { TempUnit::Celsius };
+    let mut p = pack(r, unit, display_mode, &now_local());
+    if settings::cpu_field() == settings::CpuField::Load {
+        p[3] = r.cpu_load.clamp(0.0, 100.0) as u8;
+        p[4] = 0;
+    }
+    p
 }

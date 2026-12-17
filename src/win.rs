@@ -103,6 +103,7 @@ extern "system" {
     pub fn GetLocalTime(t: *mut SYSTEMTIME);
     pub fn GetLastError() -> u32;
     pub fn AttachConsole(pid: u32) -> BOOL;
+    pub fn GetModuleHandleW(name: *const u16) -> HANDLE;
     pub fn CreateMutexW(sa: *const c_void, initial_owner: BOOL, name: *const u16) -> HANDLE;
 }
 
