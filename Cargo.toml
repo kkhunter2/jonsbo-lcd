@@ -1,0 +1,23 @@
+[package]
+name = "th240-lcd"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight JONSBO TH-240 LCD driver (HID 5131:2007) with PawnIO sensors"
+license = "MIT"
+
+[lib]
+name = "th240"
+path = "src/lib.rs"
+
+[[bin]]
+name = "th240-lcd"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
