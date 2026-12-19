@@ -5,6 +5,7 @@
 mod panel;
 mod sensors;
 mod settings;
+mod superio;
 mod ui;
 mod win;
 
@@ -84,15 +85,41 @@ fn main() {
         console();
     }
 
+    // 중복 실행 방지: 이름 있는 뮤텍스. 이미 있으면 PawnIO/NVML을 건드리기 전에 조용히 종료.
+    // 핸들은 프로세스가 끝날 때까지 유지해야 하므로 변수에 붙잡아 둔다. --dump는 패널에 쓰지 않으므로 예외.
+    let _guard = if o.dump {
+        None
+    } else {
+        match single_instance() {
+            Some(h) => Some(h),
+            None => std::process::exit(0),
+        }
+    };
+
+    settings::load();
     let mut s = sensors::Sensors::new();
     if o.dump {
-        match &s.msr {
-            Ok(_) => println!("[OK] PawnIO IntelMSR 로드됨"),
+        let unit = if settings::fahrenheit() { TempUnit::Fahrenheit } else { o.unit };
+        match &s.cpu {
+            Ok(c) => println!("[OK] PawnIO {} 로드됨", c.name()),
             Err(e) => println!("[!!] {e}"),
         }
         match &s.nvml {
             Ok(_) => println!("[OK] NVML 초기화됨"),
             Err(e) => println!("[!!] {e}"),
+        }
+        match &s.sio {
+            Ok(sio) => {
+                for c in &sio.chips {
+                    println!("[OK] Super I/O {} (id {:#06X}) port {:#X} base {:#X}", c.name, c.id, c.port, c.base);
+                }
+            }
+            Err(e) => {
+                println!("[!!] Super I/O: {e}");
+                for l in &s.sio_log {
+                    println!("     {l}");
+                }
+            }
         }
         match panel::Panel::find() {
             Some(p) => println!("[OK] 패널 발견 PID {:04X}", p.pid),
@@ -102,20 +129,20 @@ fn main() {
         std::thread::sleep(Duration::from_millis(1000));
         for _ in 0..5 {
             let r = s.refresh();
-            println!("{}", describe(&pack(&r, o.unit, o.display_mode, &now_local())));
+            println!("{}", describe(&pack(&r, unit, o.display_mode, &now_local())));
             std::thread::sleep(Duration::from_millis(1000));
+        }
+        let fans = settings::fans();
+        if !fans.is_empty() {
+            println!("팬 채널 (설정의 fan=/pump= 번호):");
+            for (i, (name, rpm)) in fans.iter().enumerate() {
+                let rpm = rpm.map_or("읽기 실패".to_string(), |v| format!("{v} RPM"));
+                println!("  {i}: {name:<24} {rpm}");
+            }
         }
         return;
     }
 
-    // 중복 실행 방지: 세션 전역 이름 있는 뮤텍스. 이미 있으면 조용히 종료.
-    // 핸들은 프로세스가 끝날 때까지 유지해야 하므로 변수에 붙잡아 둔다.
-    let _guard = match single_instance() {
-        Some(h) => h,
-        None => std::process::exit(0),
-    };
-
-    settings::load();
     if o.unit == TempUnit::Fahrenheit {
         settings::set_fahrenheit(true);
     }

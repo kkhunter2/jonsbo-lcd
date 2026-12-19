@@ -1,6 +1,7 @@
 //! 사용자 설정: 트레이 창에서 바꾸고 %LOCALAPPDATA%\th240-lcd\config.txt 에 저장한다.
 //! 패널 루프 스레드와 UI 스레드가 공유하므로 원자 변수로 둔다.
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Mutex;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Lang {
@@ -19,6 +20,42 @@ pub enum CpuField {
 static LANG: AtomicU8 = AtomicU8::new(0);
 static FAHRENHEIT: AtomicU8 = AtomicU8::new(0);
 static CPU_FIELD: AtomicU8 = AtomicU8::new(0);
+/// 패널 FAN/PUMP 칸에 보낼 Super I/O 팬 채널 번호. NONE이면 0 표시.
+/// 기본값: 첫 채널(보통 CPU_FAN) / 둘째 채널(MSI NCT6687D에서는 PUMP_FAN).
+static FAN_CH: AtomicU8 = AtomicU8::new(0);
+static PUMP_CH: AtomicU8 = AtomicU8::new(1);
+pub const NONE: u8 = 0xFF;
+
+/// 센서 스레드가 마지막으로 읽은 팬 채널 목록 (설정 창 드롭다운 표시용)
+static FANS: Mutex<Vec<(String, Option<u32>)>> = Mutex::new(Vec::new());
+
+pub fn publish_fans(f: Vec<(String, Option<u32>)>) {
+    if let Ok(mut g) = FANS.lock() {
+        *g = f;
+    }
+}
+pub fn fans() -> Vec<(String, Option<u32>)> {
+    FANS.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+fn channel(a: &AtomicU8) -> Option<usize> {
+    let v = a.load(Ordering::Relaxed);
+    (v != NONE).then_some(v as usize)
+}
+pub fn fan_channel() -> Option<usize> {
+    channel(&FAN_CH)
+}
+pub fn pump_channel() -> Option<usize> {
+    channel(&PUMP_CH)
+}
+pub fn set_fan_channel(c: Option<usize>) {
+    FAN_CH.store(c.map_or(NONE, |v| v.min(NONE as usize - 1) as u8), Ordering::Relaxed);
+    save();
+}
+pub fn set_pump_channel(c: Option<usize>) {
+    PUMP_CH.store(c.map_or(NONE, |v| v.min(NONE as usize - 1) as u8), Ordering::Relaxed);
+    save();
+}
 
 pub fn lang() -> Lang {
     if LANG.load(Ordering::Relaxed) == 1 { Lang::En } else { Lang::Ko }
@@ -58,6 +95,9 @@ pub fn load() {
             "lang" => LANG.store(on as u8, Ordering::Relaxed),
             "unit" => FAHRENHEIT.store(on as u8, Ordering::Relaxed),
             "cpu" => CPU_FIELD.store(on as u8, Ordering::Relaxed),
+            // "none" 또는 채널 번호
+            "fan" => FAN_CH.store(v.trim().parse::<u8>().unwrap_or(NONE), Ordering::Relaxed),
+            "pump" => PUMP_CH.store(v.trim().parse::<u8>().unwrap_or(NONE), Ordering::Relaxed),
             _ => {}
         }
     }
@@ -68,11 +108,14 @@ fn save() {
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
+    let ch = |c: Option<usize>| c.map_or("none".to_string(), |v| v.to_string());
     let text = format!(
-        "lang={}\nunit={}\ncpu={}\n",
+        "lang={}\nunit={}\ncpu={}\nfan={}\npump={}\n",
         if lang() == Lang::En { "en" } else { "ko" },
         if fahrenheit() { "f" } else { "c" },
         if cpu_field() == CpuField::Load { "load" } else { "temp" },
+        ch(fan_channel()),
+        ch(pump_channel()),
     );
     let _ = std::fs::write(p, text);
 }
@@ -90,6 +133,11 @@ pub struct Text {
     pub menu_settings: &'static str,
     pub menu_exit: &'static str,
     pub tip_no_panel: &'static str,
+    pub fans: &'static str,
+    pub fan: &'static str,
+    pub pump: &'static str,
+    pub none: &'static str,
+    pub no_superio: &'static str,
 }
 
 pub fn text() -> &'static Text {
@@ -105,6 +153,11 @@ pub fn text() -> &'static Text {
         menu_settings: "설정...",
         menu_exit: "종료",
         tip_no_panel: "패널 연결 안 됨",
+        fans: "팬 / 펌프 RPM (메인보드 헤더)",
+        fan: "팬",
+        pump: "펌프",
+        none: "표시 안 함",
+        no_superio: "지원 칩 없음",
     };
     static EN: Text = Text {
         title: "TH-240 LCD Settings",
@@ -118,6 +171,11 @@ pub fn text() -> &'static Text {
         menu_settings: "Settings...",
         menu_exit: "Exit",
         tip_no_panel: "Panel not connected",
+        fans: "Fan / pump RPM (board headers)",
+        fan: "Fan",
+        pump: "Pump",
+        none: "Not shown",
+        no_superio: "No supported chip",
     };
     if lang() == Lang::En { &EN } else { &KO }
 }

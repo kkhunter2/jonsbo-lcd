@@ -85,6 +85,8 @@ struct Api {
     LoadIconW: unsafe extern "system" fn(HANDLE, *const u16) -> HANDLE,
     LoadCursorW: unsafe extern "system" fn(HANDLE, *const u16) -> HANDLE,
     SendMessageW: unsafe extern "system" fn(HWND, u32, usize, isize) -> isize,
+    PostMessageW: unsafe extern "system" fn(HWND, u32, usize, isize) -> BOOL,
+    ChangeWindowMessageFilterEx: unsafe extern "system" fn(HWND, u32, u32, *mut c_void) -> BOOL,
     RegisterWindowMessageW: unsafe extern "system" fn(*const u16) -> u32,
     GetSystemMetrics: unsafe extern "system" fn(i32) -> i32,
     SetTimer: unsafe extern "system" fn(HWND, usize, u32, *const c_void) -> usize,
@@ -119,6 +121,8 @@ fn api() -> Option<&'static Api> {
             LoadIconW: u.sym("LoadIconW")?,
             LoadCursorW: u.sym("LoadCursorW")?,
             SendMessageW: u.sym("SendMessageW")?,
+            PostMessageW: u.sym("PostMessageW")?,
+            ChangeWindowMessageFilterEx: u.sym("ChangeWindowMessageFilterEx")?,
             RegisterWindowMessageW: u.sym("RegisterWindowMessageW")?,
             GetSystemMetrics: u.sym("GetSystemMetrics")?,
             SetTimer: u.sym("SetTimer")?,
@@ -138,7 +142,10 @@ const WM_COMMAND: u32 = 0x0111;
 const WM_TIMER: u32 = 0x0113;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_RBUTTONUP: u32 = 0x0205;
+const WM_NULL: u32 = 0x0000;
 const WM_APP_TRAY: u32 = 0x8000 + 1;
+const WM_APP_RELABEL: u32 = 0x8000 + 2;
+const MSGFLT_ALLOW: u32 = 1;
 const BM_SETCHECK: u32 = 0x00F1;
 const NIM_ADD: u32 = 0;
 const NIM_MODIFY: u32 = 1;
@@ -155,6 +162,13 @@ const WS_EX_TOOLWINDOW: u32 = 0x80;
 const WS_EX_TOPMOST: u32 = 0x8;
 const BS_AUTORADIOBUTTON: u32 = 9;
 const BS_GROUPBOX: u32 = 7;
+const CBS_DROPDOWNLIST: u32 = 3;
+const WS_VSCROLL: u32 = 0x0020_0000;
+const WS_DISABLED: u32 = 0x0800_0000;
+const CB_ADDSTRING: u32 = 0x0143;
+const CB_GETCURSEL: u32 = 0x0147;
+const CB_SETCURSEL: u32 = 0x014E;
+const CBN_SELCHANGE: u16 = 1;
 const SW_SHOW: i32 = 5;
 const TPM_RIGHTBUTTON_RETURNCMD: u32 = 0x0002 | 0x0100;
 const DEFAULT_GUI_FONT: i32 = 17;
@@ -169,6 +183,8 @@ const ID_C: u16 = 201;
 const ID_F: u16 = 202;
 const ID_TEMP: u16 = 301;
 const ID_LOAD: u16 = 302;
+const ID_FAN: u16 = 401;
+const ID_PUMP: u16 = 402;
 const MENU_SETTINGS: usize = 1;
 const MENU_EXIT: usize = 2;
 
@@ -187,7 +203,7 @@ fn tip_text() -> String {
     }
 }
 
-unsafe fn tray(api: &Api, hwnd: HWND, op: u32) {
+unsafe fn tray(api: &Api, hwnd: HWND, op: u32) -> bool {
     let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
     nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     nid.hWnd = hwnd;
@@ -198,7 +214,7 @@ unsafe fn tray(api: &Api, hwnd: HWND, op: u32) {
     for (i, c) in tip_text().encode_utf16().take(127).enumerate() {
         nid.szTip[i] = c;
     }
-    (api.Shell_NotifyIconW)(op, &nid);
+    (api.Shell_NotifyIconW)(op, &nid) != 0
 }
 
 unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> isize {
@@ -216,6 +232,7 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
                 (api.SetForegroundWindow)(hwnd);
                 let cmd = (api.TrackPopupMenu)(m, TPM_RIGHTBUTTON_RETURNCMD, pt.x, pt.y, 0, hwnd, std::ptr::null());
                 (api.DestroyMenu)(m);
+                (api.PostMessageW)(hwnd, WM_NULL, 0, 0); // 메뉴가 제대로 닫히도록 (KB135788)
                 match cmd as usize {
                     MENU_SETTINGS => open_settings(api),
                     MENU_EXIT => {
@@ -230,7 +247,10 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: usize, lp: isize) 
         return 0;
     }
     if msg == WM_TIMER {
-        tray(api, hwnd, NIM_MODIFY); // 툴팁 갱신
+        // 툴팁 갱신. 로그온 직후 탐색기가 늦게 떠서 NIM_ADD가 실패했으면 다시 추가.
+        if !tray(api, hwnd, NIM_MODIFY) {
+            tray(api, hwnd, NIM_ADD);
+        }
         return 0;
     }
     // 탐색기 재시작 시 아이콘 다시 등록
@@ -247,20 +267,35 @@ unsafe extern "system" fn settings_proc(hwnd: HWND, msg: u32, wp: usize, lp: isi
     match msg {
         WM_COMMAND => {
             match (wp & 0xFFFF) as u16 {
+                // 버튼 알림을 처리하는 도중에 창을 부수지 않도록 다시 만들기는 메시지로 미룬다
                 ID_KO if settings::lang() != Lang::Ko => {
                     settings::set_lang(Lang::Ko);
-                    relabel(api);
+                    (api.PostMessageW)(hwnd, WM_APP_RELABEL, 0, 0);
                 }
                 ID_EN if settings::lang() != Lang::En => {
                     settings::set_lang(Lang::En);
-                    relabel(api);
+                    (api.PostMessageW)(hwnd, WM_APP_RELABEL, 0, 0);
                 }
                 ID_C => settings::set_fahrenheit(false),
                 ID_F => settings::set_fahrenheit(true),
                 ID_TEMP => settings::set_cpu_field(CpuField::Temp),
                 ID_LOAD => settings::set_cpu_field(CpuField::Load),
+                // 드롭다운: 0번 항목 = 표시 안 함, n번 = 채널 n-1
+                id @ (ID_FAN | ID_PUMP) if (wp >> 16) as u16 == CBN_SELCHANGE => {
+                    let sel = (api.SendMessageW)(lp as HWND, CB_GETCURSEL, 0, 0);
+                    let ch = (sel > 0).then(|| sel as usize - 1);
+                    if id == ID_FAN {
+                        settings::set_fan_channel(ch);
+                    } else {
+                        settings::set_pump_channel(ch);
+                    }
+                }
                 _ => {}
             }
+            0
+        }
+        WM_APP_RELABEL => {
+            relabel(api);
             0
         }
         WM_CLOSE => {
@@ -285,7 +320,7 @@ unsafe fn relabel(api: &Api) {
 }
 
 const SET_W: i32 = 250;
-const SET_H: i32 = 300;
+const SET_H: i32 = 360;
 
 unsafe fn open_settings(api: &Api) {
     let existing = SETTINGS_HWND.load(Ordering::Relaxed);
@@ -344,6 +379,26 @@ unsafe fn open_settings(api: &Api) {
     let ld = ctl("BUTTON", t.cpu_load, radio, ID_LOAD, 24, 204, 180, 20);
     check(tmp, settings::cpu_field() == CpuField::Temp);
     check(ld, settings::cpu_field() == CpuField::Load);
+    // 그룹 4: 팬/펌프 RPM에 쓸 메인보드 헤더 (창을 열 때의 RPM을 같이 보여 준다)
+    ctl("BUTTON", t.fans, BS_GROUPBOX, 0, 10, 240, 214, 76);
+    let fans = settings::fans();
+    let combo_style = CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP | if fans.is_empty() { WS_DISABLED } else { 0 };
+    for (row, (label, id, cur)) in [(t.fan, ID_FAN, settings::fan_channel()), (t.pump, ID_PUMP, settings::pump_channel())].into_iter().enumerate() {
+        let y = 260 + row as i32 * 26;
+        ctl("STATIC", label, 0, 0, 24, y + 3, 40, 20);
+        let cb = ctl("COMBOBOX", "", combo_style | if row == 0 { WS_GROUP } else { 0 }, id, 66, y, 150, 200);
+        let first = if fans.is_empty() { t.no_superio } else { t.none };
+        (api.SendMessageW)(cb, CB_ADDSTRING, 0, wide(first).as_ptr() as isize);
+        for (name, rpm) in &fans {
+            let item = match rpm {
+                Some(v) => format!("{name} ({v} RPM)"),
+                None => name.clone(),
+            };
+            (api.SendMessageW)(cb, CB_ADDSTRING, 0, wide(&item).as_ptr() as isize);
+        }
+        let sel = cur.filter(|&c| c < fans.len()).map_or(0, |c| c + 1);
+        (api.SendMessageW)(cb, CB_SETCURSEL, sel, 0);
+    }
 
     (api.ShowWindow)(hwnd, SW_SHOW);
     (api.SetForegroundWindow)(hwnd);
@@ -386,6 +441,11 @@ pub fn run() -> Result<(), &'static str> {
             return Err("트레이 창 생성 실패");
         }
         TRAY_HWND.store(hwnd as isize, Ordering::Relaxed);
+        // 관리자 권한으로 돌면 UIPI가 일반 권한 탐색기의 TaskbarCreated 브로드캐스트를 막는다.
+        let tc = TASKBAR_CREATED.load(Ordering::Relaxed) as u32;
+        if tc != 0 {
+            (api.ChangeWindowMessageFilterEx)(hwnd, tc, MSGFLT_ALLOW, std::ptr::null_mut());
+        }
         tray(api, hwnd, NIM_ADD);
         (api.SetTimer)(hwnd, 1, 2000, std::ptr::null());
 

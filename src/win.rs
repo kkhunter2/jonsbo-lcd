@@ -105,6 +105,30 @@ extern "system" {
     pub fn AttachConsole(pid: u32) -> BOOL;
     pub fn GetModuleHandleW(name: *const u16) -> HANDLE;
     pub fn CreateMutexW(sa: *const c_void, initial_owner: BOOL, name: *const u16) -> HANDLE;
+    pub fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
+    pub fn ReleaseMutex(h: HANDLE) -> BOOL;
+}
+
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const WAIT_ABANDONED: u32 = 0x80;
+
+/// 다른 하드웨어 모니터링 도구(LibreHardwareMonitor, HWiNFO 등)와 공유하는 이름 있는 뮤텍스.
+/// 열지 못하면 None (그래도 단독 실행에는 지장 없음).
+pub fn shared_mutex(name: &str) -> Option<Handle> {
+    let h = unsafe { CreateMutexW(std::ptr::null(), 0, wide(name).as_ptr()) };
+    (!h.is_null()).then(|| Handle(h))
+}
+
+/// 뮤텍스를 잡은 채로 f를 실행한다. 시간 안에 못 잡으면 None.
+pub fn with_mutex<T>(m: Option<&Handle>, timeout_ms: u32, f: impl FnOnce() -> T) -> Option<T> {
+    let Some(m) = m else { return Some(f()) };
+    let w = unsafe { WaitForSingleObject(m.0, timeout_ms) };
+    if w != WAIT_OBJECT_0 && w != WAIT_ABANDONED {
+        return None;
+    }
+    let v = f();
+    unsafe { ReleaseMutex(m.0) };
+    Some(v)
 }
 
 #[cfg_attr(windows, link(name = "kernel32"))]
