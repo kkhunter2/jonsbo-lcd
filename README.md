@@ -1,43 +1,43 @@
 # jonsbo-lcd (JONSBO TH LCD)
 
-**한국어** | [English](README.en.md)
+**English** | [한국어](README.ko.md)
 
-JONSBO TH-240 / TH-360 수냉 쿨러 LCD(HID `5131:2007`)용 비공식 경량 드라이버입니다. Rust로 작성했고 실행 파일 하나로 동작합니다.
+An unofficial, lightweight driver for the LCD on JONSBO TH-240 / TH-360 liquid coolers (HID `5131:2007`). It is written in Rust and runs as a single executable.
 
-- **지원 모델**: 패널은 모델 이름이 아니라 USB ID(VID `5131`, PID `2007`/`2009`/`200A`)로 찾습니다. TH-240(`2007`)은 실측 확인, TH-360은 같은 매뉴얼·같은 패널 계열로 보이나 실측 안 함. JONSBO에 TH-280 모델은 확인되지 않았습니다 (Thermaltake TH280은 다른 회사 제품, 비호환).
+- **Supported models**: the panel is found by USB ID (VID `5131`, PID `2007`/`2009`/`200A`), not by model name. The TH-240 (`2007`) is verified on hardware. The TH-360 appears to share the same manual and panel family but has not been tested. No JONSBO TH-280 model could be found (the Thermaltake TH280 is a different company's product and is not compatible).
 
-- 패널 프로토콜: danieyal/jonsbolite 의 `reverse-engineering/PROTOCOL.md` 기준 (64바이트 HID 출력 리포트, 200ms 주기)
-- CPU 온도/전력/클럭/VID: **PawnIO** 드라이버 + 서명 모듈로 MSR/SMN 직접 읽기 (WinRing0 미사용)
-  - Intel: IntelMSR 모듈
-  - AMD Ryzen/EPYC (Zen, family 17h~1Ah): AMDFamily17 모듈 — **실측 안 함** (아래 참고)
-- 팬/펌프 RPM: PawnIO LpcIO 모듈로 메인보드 Super I/O 칩 직접 읽기 (Nuvoton/ITE)
-- CPU 사용률/메모리: Win32 API
-- GPU (모니터 창 표시용, **TH-240/360 화면에는 표시되지 않아 기본 꺼짐**, 설정에서 켜기)
-  - NVIDIA: NVML (nvml.dll) — 실측 확인
-  - AMD / Intel 등: WDDM 범용 경로 (D3DKMT 온도·클럭 + PDH 사용률, 작업 관리자와 같은 출처) — **AMD/Intel 실측 안 함** (NVIDIA RTX 3050에서 NVML과 비교 확인: 35.8°C vs 36°C, 210 vs 210MHz). 전력(W)은 범용 경로에 없어 "—"로 표시. 내장 GPU는 드라이버가 온도를 주지 않는 경우가 많음
-- 외부 크레이트 의존성 없음. hid.dll, setupapi.dll, nvml.dll, user32.dll 등은 런타임에 직접 로드
+- Panel protocol: based on `reverse-engineering/PROTOCOL.md` from danieyal/jonsbolite (64-byte HID output report, sent every 200 ms)
+- CPU temperature/power/clock/VID: read straight from MSR/SMN through the **PawnIO** driver and its signed modules (no WinRing0)
+  - Intel: IntelMSR module
+  - AMD Ryzen/EPYC (Zen, family 17h–1Ah): AMDFamily17 module, **not tested on hardware** (see below)
+- Fan/pump RPM: read straight from the motherboard Super I/O chip with the PawnIO LpcIO module (Nuvoton/ITE)
+- CPU load/memory: Win32 API
+- GPU (shown in the monitor window only; **off by default because the TH-240/360 screen does not display GPU values**, turn it on in settings)
+  - NVIDIA: NVML (nvml.dll), verified on hardware
+  - AMD / Intel and others: generic WDDM path (D3DKMT temperature and clock, PDH load; the same sources Task Manager uses), **not tested on AMD/Intel hardware**. Checked against NVML on an NVIDIA RTX 3050: 35.8°C vs 36°C, 210 vs 210 MHz. The generic path has no power reading, so power shows as "—". Integrated GPUs often do not report a temperature.
+- No external crate dependencies. hid.dll, setupapi.dll, nvml.dll, user32.dll and others are loaded at runtime.
 
-## 1. 준비
+## 1. Prerequisites
 
-1. **PawnIO 설치**: https://pawnio.eu 에서 설치 파일을 받아 설치합니다. (서명된 드라이버라 Defender의 WinRing0 차단과 무관합니다.)
-2. **실행 파일**: [Releases](https://github.com/kkhunter2/jonsbo-lcd/releases)에서 `jonsbo-lcd.exe`를 받거나, 직접 빌드합니다 (Rust: https://rustup.rs, MSVC 툴체인 또는 GNU 툴체인 중 하나)
+1. **Install PawnIO**: download and run the installer from https://pawnio.eu. (It is a signed driver, so Defender's WinRing0 block does not apply.)
+2. **The executable**: download `jonsbo-lcd.exe` from [Releases](https://github.com/kkhunter2/jonsbo-lcd/releases), or build it yourself (Rust: https://rustup.rs, either the MSVC or the GNU toolchain)
 
-## 2. 빌드
+## 2. Build
 
 ```powershell
 cd jonsbo-lcd
-cargo build --release                                  # MSVC (VS C++ 빌드 도구 필요)
-cargo +stable-x86_64-pc-windows-gnu build --release    # GNU (VS 불필요)
-# 결과물: target\release\jonsbo-lcd.exe (exe 아이콘은 build.rs가 assets/app.ico를 넣음)
+cargo build --release                                  # MSVC (needs the VS C++ build tools)
+cargo +stable-x86_64-pc-windows-gnu build --release    # GNU (no VS needed)
+# Output: target\release\jonsbo-lcd.exe (build.rs embeds assets/app.ico as the exe icon)
 ```
 
-## 3. 진단 실행 (관리자 PowerShell)
+## 3. Diagnostic run (administrator PowerShell)
 
 ```powershell
 .\target\release\jonsbo-lcd.exe --dump
 ```
 
-정상이면 다음과 같이 나옵니다. (i9-14900KF + MSI PRO B760M-A DDR4 II 실측)
+A healthy run looks like this (measured on an i9-14900KF + MSI PRO B760M-A DDR4 II). The diagnostic output is in Korean.
 
 ```
 [OK] PawnIO IntelMSR / Intel(R) Core(TM) i9-14900KF (family 6h model B7h) 로드됨
@@ -54,17 +54,18 @@ CPU 40.00C 4% 32.62W 5700MHz 1.38V | GPU 0.00C 0% 0.00W 0MHz | FAN 940 PUMP 2404
   ...
 ```
 
-- `[!!] PawnIO 장치를 열 수 없음`: PawnIO 설치 여부와 관리자 권한을 확인하세요.
-- `[!!] Super I/O: ...`: 감지 과정(포트별 칩 ID)이 함께 출력됩니다. 지원 칩 추가 요청 시 이 내용을 첨부해 주세요.
+- `로드됨` = loaded, `GPU 읽기 꺼짐` = GPU reading off, `패널 발견` = panel found, `팬 채널` = fan channels (the numbers used by `fan=`/`pump=` in the config).
+- `[!!] PawnIO 장치를 열 수 없음` (cannot open the PawnIO device): check that PawnIO is installed and that you are running as administrator.
+- `[!!] Super I/O: ...`: the detection steps (chip ID per port) are printed along with it. Please attach this output when asking for a new chip to be supported.
 
-## 4. 로그온 시 자동 실행
+## 4. Start automatically at logon
 
-PawnIO 접근에는 관리자 권한이 필요하므로 "가장 높은 권한"으로 작업 스케줄러에 등록합니다. 콘솔 창은 뜨지 않고 트레이 아이콘만 생깁니다.
+PawnIO access needs administrator rights, so register the program in Task Scheduler with "highest privileges". No console window appears, only the tray icon.
 
-`schtasks /Create`로 만들면 **"72시간 넘게 실행되면 중지"**와 "배터리 모드에서 중지"가 기본으로 켜집니다. 상주 프로그램이므로 아래처럼 등록하세요.
+A task created with `schtasks /Create` has **"stop if it runs longer than 72 hours"** and "stop on battery" turned on by default. This program stays resident, so register it like this instead:
 
 ```powershell
-$exe = "$env:LOCALAPPDATA\jonsbo-lcd\jonsbo-lcd.exe"   # 원하는 위치로 복사 후 경로 지정
+$exe = "$env:LOCALAPPDATA\jonsbo-lcd\jonsbo-lcd.exe"   # copy the exe where you want it and point to that path
 $action   = New-ScheduledTaskAction -Execute $exe
 $trigger  = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
@@ -73,107 +74,107 @@ Register-ScheduledTask -TaskName "jonsbo-lcd" -Action $action -Trigger $trigger 
 Start-ScheduledTask -TaskName "jonsbo-lcd"
 ```
 
-이미 `schtasks`로 등록했다면 설정만 고칠 수 있습니다.
+If you already registered it with `schtasks`, you can fix just the settings:
 
 ```powershell
 Set-ScheduledTask -TaskName "jonsbo-lcd" -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew)
 ```
 
-업데이트: 트레이 메뉴 "종료" → exe 덮어쓰기 → `Start-ScheduledTask -TaskName "jonsbo-lcd"`
-해제: `Unregister-ScheduledTask -TaskName "jonsbo-lcd" -Confirm:$false`
+Update: tray menu "Exit" → overwrite the exe → `Start-ScheduledTask -TaskName "jonsbo-lcd"`
+Uninstall: `Unregister-ScheduledTask -TaskName "jonsbo-lcd" -Confirm:$false`
 
-예전 이름(`th240-lcd`)으로 등록했다면: 트레이에서 종료 → `Unregister-ScheduledTask -TaskName "th240-lcd" -Confirm:$false` → 위 방법으로 `jonsbo-lcd`를 등록합니다. 설정(`%LOCALAPPDATA%\th240-lcd\config.txt`)은 처음 실행할 때 새 폴더로 자동으로 옮겨 옵니다.
+If you registered it under the old name (`th240-lcd`): exit from the tray → `Unregister-ScheduledTask -TaskName "th240-lcd" -Confirm:$false` → register `jonsbo-lcd` as above. Your settings (`%LOCALAPPDATA%\th240-lcd\config.txt`) are copied to the new folder automatically on first run.
 
-## 옵션
+## Options
 
-| 옵션 | 설명 |
+| Option | Description |
 |---|---|
-| `--dump` | 진단 정보와 5초간 측정값, 팬 채널 목록 출력 후 종료 |
-| `--fahrenheit` | 모니터 창을 화씨로 (설정에도 저장됨, LCD는 섭씨 고정) |
-| `--frame-ms N` | 패널 전송 주기 (기본 200) |
-| `--sensor-ms N` | 센서 갱신 주기 (기본 1000) |
-| `--display-mode 0/1` | Ocypus/Ruituo 패널용 표시 모드 바이트 |
+| `--dump` | Print diagnostics, 5 seconds of readings and the fan channel list, then exit |
+| `--fahrenheit` | Show Fahrenheit in the monitor window (also saved to settings; the LCD always uses Celsius) |
+| `--frame-ms N` | Panel send interval (default 200) |
+| `--sensor-ms N` | Sensor refresh interval (default 1000) |
+| `--display-mode 0/1` | Display mode byte for Ocypus/Ruituo panels |
 
-## 시스템 트레이
+## System tray
 
-실행하면 작업 표시줄 트레이에 원형 게이지 아이콘이 생깁니다. 아이콘 가운데 숫자가 현재 CPU 온도이고, 게이지 색은 60°C 미만 파랑, 80°C 미만 주황, 그 이상 빨강입니다.
+When running, a round gauge icon appears in the taskbar tray. The number in the middle is the current CPU temperature, and the gauge is blue below 60°C, orange below 80°C and red above that.
 
-- **왼쪽 클릭**: 모니터 창. 항상 맨 앞에 뜨고, 오른쪽 위 닫기(✕) 버튼을 누르기 전에는 닫히지 않습니다. 머리글을 끌어서 옮길 수 있고, 옮긴 위치는 다음에 열 때도 유지됩니다(실행 중에만). 이미 열려 있으면 맨 앞으로 가져옵니다
-  - CPU / GPU: 온도 게이지, 사용률, 전력, 클럭
-  - 팬 / 펌프: 설정에서 고른 메인보드 헤더의 RPM
-  - 메모리 사용률
-  - 패널 연결 상태
-  - 오른쪽 위 톱니바퀴: 설정 창
-- **설정 창**
-  - 언어: 한국어 / English
-  - 온도 단위: 섭씨 / 화씨. **모니터 창과 트레이에만 적용**되고 LCD는 항상 섭씨입니다 (LCD 온도 칸이 2자리에 단위 표시가 섭씨 고정이라 화씨를 보내면 이상하게 보임. 99를 넘는 값은 99로 표시)
-  - CPU 표시 항목: 온도 / 사용률
-  - 팬 / 펌프 RPM: 패널의 FAN, PUMP 칸에 보낼 메인보드 헤더 선택 (현재 RPM이 함께 보임, "표시 안 함" 가능)
-  - GPU 읽기 (NVIDIA / AMD / Intel): 기본 꺼짐. 패킷에 GPU 칸이 있어 같은 계열의 다른 패널용으로 남겨 둔 기능이며, 끄면 GPU 라이브러리를 불러오지 않고 0을 보냅니다
-- **오른쪽 클릭**: 메뉴 (모니터 열기, 설정, 종료)
-- 패널이 연결되지 않으면 아이콘 툴팁과 모니터 창에 표시됩니다.
-- 설정은 바로 패널에 반영되고 `%LOCALAPPDATA%\jonsbo-lcd\config.txt`에 저장됩니다.
-- 화면은 Windows 라이트/다크 테마를 따르고, 모니터별 DPI에 맞춰 선명하게 그립니다 (GDI+, 런타임 로드). 둥근 모서리는 Windows 11에서만 적용됩니다.
-- 관리자 권한으로 실행되므로 탐색기 재시작 알림(`TaskbarCreated`)을 UIPI 필터에서 허용해 두었고, 로그온 직후 트레이가 늦게 준비돼도 1초마다 다시 등록을 시도합니다.
+- **Left click**: the monitor window. It always stays on top and does not close until you press the close (✕) button in the top-right corner. Drag the header to move it; the position is kept the next time you open it (while the program is running). If it is already open, it is brought to the front.
+  - CPU / GPU: temperature gauge, load, power, clock
+  - Fan / pump: RPM of the motherboard header chosen in settings
+  - Memory load
+  - Panel connection status
+  - Gear in the top-right corner: settings window
+- **Settings window**
+  - Language: 한국어 / English
+  - Temperature unit: Celsius / Fahrenheit. **Applies to the monitor window and tray only**; the LCD always shows Celsius (the LCD temperature field has 2 digits and a fixed Celsius symbol, so Fahrenheit values look wrong; values above 99 are shown as 99)
+  - CPU field: temperature / load
+  - Fan / pump RPM: which motherboard header to send to the panel's FAN and PUMP fields (the current RPM is shown alongside; "not shown" is also an option)
+  - Read GPU (NVIDIA / AMD / Intel): off by default. The packet has GPU fields, so this is kept for other panels in the same family. When off, no GPU library is loaded and zeros are sent.
+- **Right click**: menu (Open monitor, Settings, Exit)
+- If the panel is not connected, the icon tooltip and the monitor window say so.
+- Settings take effect on the panel immediately and are saved to `%LOCALAPPDATA%\jonsbo-lcd\config.txt`.
+- The windows follow the Windows light/dark theme and are drawn sharply at each monitor's DPI (GDI+, loaded at runtime). Rounded corners apply on Windows 11 only.
+- Because the program runs as administrator, the Explorer restart notification (`TaskbarCreated`) is allowed through the UIPI filter, and if the tray is not ready right after logon, registration is retried every second.
 
-CPU 표시 항목을 "사용률"로 고르면 CPU 온도 자리(오프셋 3, 4)에 사용률 값을 넣어 보냅니다. 패널 펌웨어에 의존하지 않는 방식이라 지원하는 모든 PID(2007, 2009, 200A)에서 같게 동작합니다.
+If you set the CPU field to "load", the load value is sent in the CPU temperature slot (offsets 3, 4). This does not depend on the panel firmware, so it works the same on every supported PID (2007, 2009, 200A).
 
-`config.txt` 형식:
+`config.txt` format:
 
 ```
 lang=ko        # ko | en
-unit=c         # c | f (모니터 창만, LCD는 섭씨 고정)
+unit=c         # c | f (monitor window only; the LCD always uses Celsius)
 cpu=temp       # temp | load
-gpu=off        # off | on (GPU 읽기)
-fan=0          # 팬 채널 번호 (--dump 목록) | none
-pump=1         # 펌프 채널 번호 | none
+gpu=off        # off | on (read GPU)
+fan=0          # fan channel number (from the --dump list) | none
+pump=1         # pump channel number | none
 ```
 
-기본값은 `fan=0`(첫 채널, 보통 CPU_FAN), `pump=1`(둘째 채널, MSI NCT6687D에서는 PUMP_FAN)입니다. 보드마다 헤더 순서가 다르니 `--dump` 목록이나 설정 창에서 실제로 꽂은 헤더를 골라 주세요.
+The defaults are `fan=0` (first channel, usually CPU_FAN) and `pump=1` (second channel, PUMP_FAN on the MSI NCT6687D). Header order differs from board to board, so pick the header you actually plugged into from the `--dump` list or the settings window.
 
-## 팬/펌프 RPM (Super I/O)
+## Fan/pump RPM (Super I/O)
 
-설정 포트 0x2E, 0x4E 두 곳을 모두 탐색하고, 찾은 칩마다 LpcIO 모듈 인스턴스를 따로 엽니다. 레지스터 배치는 LibreHardwareMonitor 구현을 기준으로 했습니다.
-읽기 동안에는 다른 모니터링 도구(LibreHardwareMonitor, HWiNFO, FanControl 등)와 같은 이름 있는 뮤텍스 `Global\Access_ISABUS.HTP.Method`를 잡으므로 함께 실행해도 서로 레지스터 접근이 꼬이지 않습니다.
+Both configuration ports, 0x2E and 0x4E, are probed, and a separate LpcIO module instance is opened for each chip found. The register layout follows the LibreHardwareMonitor implementation.
+While reading, the program holds the named mutex `Global\Access_ISABUS.HTP.Method`, the same one other monitoring tools (LibreHardwareMonitor, HWiNFO, FanControl and others) use, so running them together does not interleave register access.
 
-| 칩 | 주 사용 보드 | 방식 | 상태 |
+| Chip | Typical boards | Method | Status |
 |---|---|---|---|
-| Nuvoton NCT6687D | MSI 600/700 시리즈 | EC 페이지, RPM 레지스터 0x140~ (8채널) | **실측 확인** (MSI PRO B760M-A DDR4 II) |
-| Nuvoton NCT6779D, NCT6791D~NCT6799D | ASUS, ASRock, 일부 MSI | 뱅크 4, RPM 레지스터 0x4C0~ (5~7채널) | 실측 안 함 |
-| ITE IT86xx / IT87xx (16비트 카운터) | Gigabyte | 1,350,000 / (카운트 × 2) | 실측 안 함 |
+| Nuvoton NCT6687D | MSI 600/700 series | EC page, RPM registers from 0x140 (8 channels) | **Verified on hardware** (MSI PRO B760M-A DDR4 II) |
+| Nuvoton NCT6779D, NCT6791D–NCT6799D | ASUS, ASRock, some MSI | Bank 4, RPM registers from 0x4C0 (5–7 channels) | Not tested on hardware |
+| ITE IT86xx / IT87xx (16-bit counters) | Gigabyte | 1,350,000 / (count × 2) | Not tested on hardware |
 
-- 실측 안 한 칩은 공개 구현(LHM)과 같은 레지스터를 읽도록 만든 예측 구현입니다. 값이 이상하면 `--dump` 출력을 확인해 주세요.
-- NCT6791D 이후 칩은 LHM과 같이 HWM I/O 공간 잠금 비트(설정 레지스터 0x28 비트 4)를 해제합니다. 이 항목이 Super I/O에 쓰는 유일한 설정 변경입니다 (진입/종료 키 제외).
-- IT8705F/IT8712F(8비트 카운터), Fintek, ASUS EC(0x25C) 센서는 지원하지 않습니다.
-- RPM은 보드 헤더 기준입니다. TH-240의 펌프/팬을 메인보드 헤더가 아닌 SATA 전원이나 허브에 연결했다면 읽을 수 없습니다.
+- Untested chips use a predicted implementation that reads the same registers as the public implementation (LHM). If the values look wrong, check the `--dump` output.
+- On NCT6791D and later chips, the HWM I/O space lock bit (configuration register 0x28, bit 4) is cleared, as LHM does. This is the only configuration change written to the Super I/O (apart from the enter/exit keys).
+- IT8705F/IT8712F (8-bit counters), Fintek and ASUS EC (0x25C) sensors are not supported.
+- RPM is per motherboard header. If the TH-240's pump or fans are connected to SATA power or a hub instead of a motherboard header, they cannot be read.
 
-## AMD CPU 지원 (실측 안 함)
+## AMD CPU support (not tested on hardware)
 
-> **이 기능은 AMD 실기기에서 테스트하지 않았습니다.** 개발 PC는 Intel(i9-14900KF)이라 AMD 경로는 공개 문서와 다른 구현을 따라 만든 예측 구현입니다. 값이 이상하면 `--dump` 출력과 CPU 모델을 알려 주세요.
+> **This feature has not been tested on real AMD hardware.** The development PC is Intel (i9-14900KF), so the AMD path is a predicted implementation that follows public documentation and other implementations. If the values look wrong, please share your `--dump` output and CPU model.
 
-Zen 계열(family 17h~1Ah: Ryzen 1000~9000, Threadripper, EPYC)을 CPUID로 감지하면 IntelMSR 대신 `AMDFamily17` 모듈을 씁니다. 그 이전 AMD(Bulldozer 등)는 지원하지 않습니다.
+When CPUID reports a Zen-family CPU (family 17h–1Ah: Ryzen 1000–9000, Threadripper, EPYC), the `AMDFamily17` module is used instead of IntelMSR. Older AMD CPUs (Bulldozer and so on) are not supported.
 
-| 항목 | 출처 | 계산 | 참고 |
+| Item | Source | Calculation | Notes |
 |---|---|---|---|
-| 온도 | SMN `0x59800` (THM_TCON_CUR_TMP) | 비트 31:21 × 0.125°C, 범위 선택 비트(19) 또는 TJ_SEL(17:16)=3이면 −49°C | Linux k10temp와 같음. Tctl 값이며, 1600X/1700X/1800X(−20), 2700X(−10), Threadripper 19xx/29xx(−27)는 Tdie로 보정 |
-| 전력 | MSR `0xC0010299` / `0xC001029B` | RAPL 패키지 에너지 카운터 차분 ÷ 시간 | Intel과 같은 방식 |
-| 클럭 | APERF/MPERF (`0xC00000E8`/`0xC00000E7`), P0 정의 `0xC0010064` | P0 주파수 × ΔAPERF/ΔMPERF, 전체 논리 코어 중 최댓값 | 실효 클럭. 실패 시 HW_PSTATE_STATUS의 FID/DID로 대체. P0 = FID/DID × 200MHz (17h~19h), FID × 5MHz (1Ah) |
-| VID | HW_PSTATE_STATUS `0xC0010293` | SVI2: 1.55 − 0.00625 × VID, SVI3(Zen 4 이후): 0.245 + 0.005 × VID | 요청 전압이며 실제 코어 전압과 다를 수 있음. SVI3 판정(19h 10h~1Fh, 60h~7Fh, A0h~AFh, 1Ah 전체)과 9번째 VID 비트 위치는 특히 불확실 |
+| Temperature | SMN `0x59800` (THM_TCON_CUR_TMP) | bits 31:21 × 0.125°C, −49°C when the range-select bit (19) is set or TJ_SEL (17:16) = 3 | Same as Linux k10temp. This is Tctl; the 1600X/1700X/1800X (−20), 2700X (−10) and Threadripper 19xx/29xx (−27) are corrected to Tdie |
+| Power | MSR `0xC0010299` / `0xC001029B` | RAPL package energy counter delta ÷ time | Same method as Intel |
+| Clock | APERF/MPERF (`0xC00000E8`/`0xC00000E7`), P0 definition `0xC0010064` | P0 frequency × ΔAPERF/ΔMPERF, maximum across all logical cores | Effective clock. Falls back to FID/DID from HW_PSTATE_STATUS on failure. P0 = FID/DID × 200 MHz (17h–19h), FID × 5 MHz (1Ah) |
+| VID | HW_PSTATE_STATUS `0xC0010293` | SVI2: 1.55 − 0.00625 × VID, SVI3 (Zen 4 and later): 0.245 + 0.005 × VID | Requested voltage, which can differ from the actual core voltage. The SVI3 detection (19h 10h–1Fh, 60h–7Fh, A0h–AFh, all of 1Ah) and the position of the 9th VID bit are especially uncertain |
 
-- SMN 읽기는 다른 모니터링 도구와 같은 뮤텍스 `Global\Access_PCI`를 잡고 합니다.
-- CCD별 온도, SoC 전력, Ryzen SMU 값은 읽지 않습니다.
+- SMN reads are done while holding the mutex `Global\Access_PCI`, the same one other monitoring tools use.
+- Per-CCD temperatures, SoC power and Ryzen SMU values are not read.
 
-## 중복 실행 방지
+## Single instance
 
-이름 있는 뮤텍스(`Global\jonsbo-lcd-single-instance`)로 한 번에 하나만 실행됩니다. 이미 실행 중이면 새로 띄운 프로세스는 PawnIO/NVML을 열기 전에 바로 종료됩니다. `--dump`는 패널에 쓰지 않으므로 실행 중에도 함께 쓸 수 있습니다.
+A named mutex (`Global\jonsbo-lcd-single-instance`) allows only one instance at a time. If one is already running, a newly started process exits right away, before opening PawnIO/NVML. `--dump` does not write to the panel, so it can run alongside the resident instance.
 
-## 알려진 제한
+## Known limitations
 
-- Intel CPU 클럭은 전체 논리 코어의 현재 배수 중 최댓값 × 100MHz, VID는 그 코어의 값입니다.
-- 논리 CPU가 64개를 넘으면(프로세서 그룹 2개 이상) 첫 64개만 읽습니다.
-- GPU는 하나만 읽습니다 (온도를 주는 외장 GPU 우선, 없으면 내장 GPU). 실행 중 껐다면 이미 불러온 GPU 라이브러리는 다음 실행까지 메모리에 남습니다.
+- Intel CPU clock is the highest current multiplier across all logical cores × 100 MHz, and VID is that core's value.
+- With more than 64 logical CPUs (two or more processor groups), only the first 64 are read.
+- Only one GPU is read (a discrete GPU that reports temperature is preferred, otherwise the integrated GPU). If you turn GPU reading off while running, the GPU library that was already loaded stays in memory until the next run.
 
-## 라이선스
+## License
 
-- 이 프로젝트 코드: MIT
-- `assets/IntelMSR.bin`, `assets/AMDFamily17.bin`, `assets/LpcIO.bin`: PawnIO.Modules 0.2.11 서명 모듈, LGPL-2.1 (`assets/COPYING`)
+- This project's code: MIT
+- `assets/IntelMSR.bin`, `assets/AMDFamily17.bin`, `assets/LpcIO.bin`: signed PawnIO.Modules 0.2.11 modules, LGPL-2.1 (`assets/COPYING`)
