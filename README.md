@@ -4,6 +4,20 @@
 
 An unofficial, lightweight driver for the LCD on JONSBO TH-240 / TH-360 liquid coolers (HID `5131:2007`). It is written in Rust and runs as a single executable.
 
+## Why
+
+The official JONSBO monitoring software is heavy and slow to start. This driver does only one job (send sensor values to the LCD) and stays out of the way:
+
+| | GPU reading off (default) | GPU reading on (NVML) |
+|---|---|---|
+| CPU | **~0.4% of one core** (0.01% of the whole CPU) | ~0.8% of one core (0.03% of the whole CPU) |
+| Memory (private) | **~2.5 MB** | ~28 MB (mostly nvml.dll) |
+| Memory (working set) | ~15 MB | ~35 MB |
+| Startup to tray ready | **~0.2–0.3 s** | |
+| Executable | one ~550 KB exe; no installer, runtime or service of its own (only the PawnIO driver is needed) | |
+
+Measured on an i9-14900KF (32 threads), Windows 11, panel connected, monitor window closed, averaged over 60 seconds. The panel is updated every 200 ms and sensors every 1 s (`--frame-ms`, `--sensor-ms`).
+
 - **Supported models**: the panel is found by USB ID (VID `5131`, PID `2007`/`2009`/`200A`), not by model name. The TH-240 (`2007`) is verified on hardware. The TH-360 appears to share the same manual and panel family but has not been tested. No JONSBO TH-280 model could be found (the Thermaltake TH280 is a different company's product and is not compatible).
 
 - Panel protocol: based on `reverse-engineering/PROTOCOL.md` from danieyal/jonsbolite (64-byte HID output report, sent every 200 ms)
