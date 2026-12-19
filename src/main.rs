@@ -2,6 +2,8 @@
 // --dump 등 진단 모드에서는 부모 콘솔에 붙는다.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod gfx;
+mod gpu;
 mod panel;
 mod sensors;
 mod settings;
@@ -99,14 +101,22 @@ fn main() {
     settings::load();
     let mut s = sensors::Sensors::new();
     if o.dump {
-        let unit = if settings::fahrenheit() { TempUnit::Fahrenheit } else { o.unit };
+        let unit = TempUnit::Celsius; // LCD는 섭씨 전용 (build_frame 참고)
         match &s.cpu {
             Ok(c) => println!("[OK] PawnIO {} 로드됨", c.name()),
             Err(e) => println!("[!!] {e}"),
         }
-        match &s.nvml {
-            Ok(_) => println!("[OK] NVML 초기화됨"),
-            Err(e) => println!("[!!] {e}"),
+        match &s.gpu {
+            None => println!("[--] GPU 읽기 꺼짐 (TH-240/360에는 표시 안 됨, 설정 gpu=on)"),
+            Some(Ok(g)) => {
+                println!("[OK] GPU {} ({})", g.name, g.source());
+                // 범용 경로 확인용: NVML을 쓰는 중이어도 같은 GPU를 WDDM으로 읽어 비교
+                match gpu::wddm_probe() {
+                    Ok((name, r)) => println!("     WDDM 범용: {name} {:.1}C {:.0}% {:.0}MHz", r.gpu_temp, r.gpu_load, r.gpu_clock),
+                    Err(e) => println!("     WDDM 범용: {e}"),
+                }
+            }
+            Some(Err(e)) => println!("[!!] GPU: {e}"),
         }
         match &s.sio {
             Ok(sio) => {
@@ -162,6 +172,7 @@ fn panel_loop(mut s: sensors::Sensors, frame_ms: u64, sensor_ms: u64, display_mo
         let now = Instant::now();
         if now >= next_sensor {
             r = s.refresh();
+            ui::publish(r);
             next_sensor = now + Duration::from_millis(sensor_ms);
         }
         if dev.is_none() && now >= next_probe {
@@ -181,11 +192,14 @@ fn panel_loop(mut s: sensors::Sensors, frame_ms: u64, sensor_ms: u64, display_mo
 
 /// 현재 설정을 반영한 프레임. 모든 PID 공통 방식:
 /// CPU 표시 항목이 "사용률"이면 CPU 온도 자리(오프셋 3, 4)에 사용률을 넣는다.
+/// TH-240/360 LCD는 온도 칸이 2자리이고 단위 표시가 섭씨 고정이라 화씨(대부분 3자리,
+/// 단위 바이트도 반영 안 됨)를 보내면 엉뚱하게 보인다. 그래서 LCD는 항상 섭씨로 보내고,
+/// 화씨 설정은 모니터 창·트레이에만 적용한다. 같은 이유로 2자리를 넘는 값은 99로 묶는다.
 fn build_frame(r: &th240::Readings, display_mode: u8) -> [u8; 64] {
-    let unit = if settings::fahrenheit() { TempUnit::Fahrenheit } else { TempUnit::Celsius };
-    let mut p = pack(r, unit, display_mode, &now_local());
+    let mut p = pack(r, TempUnit::Celsius, display_mode, &now_local());
+    p[3] = p[3].min(99);
     if settings::cpu_field() == settings::CpuField::Load {
-        p[3] = r.cpu_load.clamp(0.0, 100.0) as u8;
+        p[3] = r.cpu_load.clamp(0.0, 99.0) as u8;
         p[4] = 0;
     }
     p

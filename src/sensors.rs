@@ -3,7 +3,7 @@
 //!   - Intel: IntelMSR 모듈 (실측 검증됨)
 //!   - AMD Zen (family 17h~1Ah): AMDFamily17 모듈 (공개 문서/k10temp/LHM 기준 구현, 실측 안 함)
 //! - CPU 사용률/메모리: Win32 API (권한 불필요)
-//! - GPU: NVML (NVIDIA 드라이버의 nvml.dll, 런타임 로드)
+//! - GPU: gpu.rs (NVIDIA는 NVML, 그 외는 WDDM 범용 경로)
 use crate::win::*;
 use std::ffi::c_void;
 use std::time::Instant;
@@ -372,7 +372,8 @@ fn amd_vid(v: u64, svi3: bool) -> f64 {
 
 pub struct Sensors {
     pub cpu: Result<Cpu, String>,
-    pub nvml: Result<Nvml, String>,
+    /// GPU 읽기가 켜진 뒤 처음 refresh할 때 초기화한다 (꺼져 있으면 GPU 라이브러리를 불러오지 않음).
+    pub gpu: Option<Result<crate::gpu::Gpu, String>>,
     pub sio: Result<crate::superio::SuperIo, String>,
     /// Super I/O 감지 과정 기록 (--dump 출력용)
     pub sio_log: Vec<String>,
@@ -388,7 +389,7 @@ impl Sensors {
         let sio = crate::superio::SuperIo::open(&mut sio_log);
         Sensors {
             cpu: Cpu::open(ncpu),
-            nvml: Nvml::init(),
+            gpu: crate::settings::gpu().then(crate::gpu::Gpu::init),
             sio,
             sio_log,
             last_cpu_times: None,
@@ -404,8 +405,19 @@ impl Sensors {
         if let Ok(c) = &mut self.cpu {
             c.read(&mut r, self.ncpu);
         }
-        if let Ok(n) = &self.nvml {
-            n.read(&mut r);
+        if crate::settings::gpu() {
+            let g = self.gpu.get_or_insert_with(crate::gpu::Gpu::init);
+            match g {
+                Ok(g) => {
+                    crate::ui::set_gpu_state(crate::ui::GpuState::On, &g.name);
+                    g.read(&mut r);
+                }
+                Err(_) => crate::ui::set_gpu_state(crate::ui::GpuState::Missing, ""),
+            }
+        } else {
+            crate::ui::set_gpu_state(crate::ui::GpuState::Off, "");
+            // 끄면 0을 보낸다. 이미 불러온 GPU 라이브러리는 다음 실행까지 남는다.
+            (r.gpu_temp, r.gpu_load, r.gpu_power, r.gpu_clock) = (0.0, 0.0, 0.0, 0.0);
         }
         if let Ok(sio) = &self.sio {
             if let Some(fans) = sio.read() {
@@ -438,71 +450,6 @@ impl Sensors {
 fn mem_load() -> Option<f64> {
     let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.dwMemoryLoad as f64)
-}
-
-type NvDev = *mut c_void;
-
-#[repr(C)]
-#[derive(Default)]
-struct NvUtil {
-    gpu: u32,
-    memory: u32,
-}
-
-/// nvml.dll 최소 바인딩. 반환값 0 = NVML_SUCCESS.
-pub struct Nvml {
-    get_handle: unsafe extern "C" fn(u32, *mut NvDev) -> i32,
-    temperature: unsafe extern "C" fn(NvDev, i32, *mut u32) -> i32,
-    utilization: unsafe extern "C" fn(NvDev, *mut NvUtil) -> i32,
-    power: unsafe extern "C" fn(NvDev, *mut u32) -> i32,
-    clock: unsafe extern "C" fn(NvDev, i32, *mut u32) -> i32,
-    _dll: Dll,
-}
-
-impl Nvml {
-    fn init() -> Result<Nvml, String> {
-        let dll = Dll::load("nvml.dll")
-            .or_else(|| Dll::load(r"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll"))
-            .ok_or("nvml.dll 없음 (NVIDIA 드라이버 확인)")?;
-        unsafe {
-            let init: unsafe extern "C" fn() -> i32 = dll.sym("nvmlInit_v2").ok_or("nvmlInit_v2 없음")?;
-            let rc = init();
-            if rc != 0 {
-                return Err(format!("nvmlInit 실패 rc={rc}"));
-            }
-            Ok(Nvml {
-                get_handle: dll.sym("nvmlDeviceGetHandleByIndex_v2").ok_or("심볼 없음")?,
-                temperature: dll.sym("nvmlDeviceGetTemperature").ok_or("심볼 없음")?,
-                utilization: dll.sym("nvmlDeviceGetUtilizationRates").ok_or("심볼 없음")?,
-                power: dll.sym("nvmlDeviceGetPowerUsage").ok_or("심볼 없음")?,
-                clock: dll.sym("nvmlDeviceGetClockInfo").ok_or("심볼 없음")?,
-                _dll: dll,
-            })
-        }
-    }
-
-    fn read(&self, r: &mut Readings) {
-        unsafe {
-            let mut d: NvDev = std::ptr::null_mut();
-            if (self.get_handle)(0, &mut d) != 0 {
-                return;
-            }
-            let mut v = 0u32;
-            if (self.temperature)(d, 0 /* NVML_TEMPERATURE_GPU */, &mut v) == 0 {
-                r.gpu_temp = v as f64;
-            }
-            let mut u = NvUtil::default();
-            if (self.utilization)(d, &mut u) == 0 {
-                r.gpu_load = u.gpu as f64;
-            }
-            if (self.power)(d, &mut v) == 0 {
-                r.gpu_power = v as f64 / 1000.0; // mW
-            }
-            if (self.clock)(d, 0 /* NVML_CLOCK_GRAPHICS */, &mut v) == 0 {
-                r.gpu_clock = v as f64;
-            }
-        }
-    }
 }
 
 #[cfg(test)]

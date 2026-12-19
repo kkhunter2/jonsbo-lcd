@@ -154,6 +154,14 @@ impl Dll {
         let p = GetProcAddress(self.0, n.as_ptr());
         (!p.is_null()).then(|| std::mem::transmute_copy::<*const c_void, T>(&p))
     }
+    /// 서수(ordinal)로 내보낸 심볼.
+    ///
+    /// # Safety
+    /// T는 해당 심볼의 실제 시그니처와 일치하는 함수 포인터 타입이어야 한다.
+    pub unsafe fn ord<T: Copy>(&self, n: u16) -> Option<T> {
+        let p = GetProcAddress(self.0, n as usize as *const u8);
+        (!p.is_null()).then(|| std::mem::transmute_copy::<*const c_void, T>(&p))
+    }
 }
 
 pub struct HidApi {

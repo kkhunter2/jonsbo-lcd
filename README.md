@@ -1,6 +1,8 @@
-# th240-lcd
+# th240-lcd (JONSBO TH LCD)
 
-JONSBO TH-240 수냉 쿨러 LCD(HID `5131:2007`)용 경량 드라이버입니다. Rust로 작성했고 실행 파일 하나로 동작합니다.
+JONSBO TH-240 / TH-360 수냉 쿨러 LCD(HID `5131:2007`)용 비공식 경량 드라이버입니다. Rust로 작성했고 실행 파일 하나로 동작합니다.
+
+- **지원 모델**: 패널은 모델 이름이 아니라 USB ID(VID `5131`, PID `2007`/`2009`/`200A`)로 찾습니다. TH-240(`2007`)은 실측 확인, TH-360은 같은 매뉴얼·같은 패널 계열로 보이나 실측 안 함. JONSBO에 TH-280 모델은 확인되지 않았습니다 (Thermaltake TH280은 다른 회사 제품, 비호환).
 
 - 패널 프로토콜: danieyal/jonsbolite 의 `reverse-engineering/PROTOCOL.md` 기준 (64바이트 HID 출력 리포트, 200ms 주기)
 - CPU 온도/전력/클럭/VID: **PawnIO** 드라이버 + 서명 모듈로 MSR/SMN 직접 읽기 (WinRing0 미사용)
@@ -8,7 +10,9 @@ JONSBO TH-240 수냉 쿨러 LCD(HID `5131:2007`)용 경량 드라이버입니다
   - AMD Ryzen/EPYC (Zen, family 17h~1Ah): AMDFamily17 모듈 — **실측 안 함** (아래 참고)
 - 팬/펌프 RPM: PawnIO LpcIO 모듈로 메인보드 Super I/O 칩 직접 읽기 (Nuvoton/ITE)
 - CPU 사용률/메모리: Win32 API
-- GPU: NVML (NVIDIA 드라이버에 포함된 nvml.dll, 런타임 로드)
+- GPU (모니터 창 표시용, **TH-240/360 화면에는 표시되지 않아 기본 꺼짐**, 설정에서 켜기)
+  - NVIDIA: NVML (nvml.dll) — 실측 확인
+  - AMD / Intel 등: WDDM 범용 경로 (D3DKMT 온도·클럭 + PDH 사용률, 작업 관리자와 같은 출처) — **AMD/Intel 실측 안 함** (NVIDIA RTX 3050에서 NVML과 비교 확인: 35.8°C vs 36°C, 210 vs 210MHz). 전력(W)은 범용 경로에 없어 "—"로 표시. 내장 GPU는 드라이버가 온도를 주지 않는 경우가 많음
 - 외부 크레이트 의존성 없음. hid.dll, setupapi.dll, nvml.dll, user32.dll 등은 런타임에 직접 로드
 
 ## 1. 준비
@@ -35,10 +39,10 @@ cargo +stable-x86_64-pc-windows-gnu build --release    # GNU (VS 불필요)
 
 ```
 [OK] PawnIO IntelMSR / Intel(R) Core(TM) i9-14900KF (family 6h model B7h) 로드됨
-[OK] NVML 초기화됨
+[--] GPU 읽기 꺼짐 (TH-240/360에는 표시 안 됨, 설정 gpu=on)
 [OK] Super I/O NCT6687D (id 0xD592) port 0x4E base 0xA20
 [OK] 패널 발견 PID 2007
-CPU 40.00C 4% 32.62W 5700MHz 1.38V | GPU 48.00C 22% 16.33W 210MHz | FAN 940 PUMP 2404 | MEM 49%
+CPU 40.00C 4% 32.62W 5700MHz 1.38V | GPU 0.00C 0% 0.00W 0MHz | FAN 940 PUMP 2404 | MEM 49%
 ...
 팬 채널 (설정의 fan=/pump= 번호):
   0: CPU Fan                  908 RPM
@@ -81,24 +85,32 @@ Set-ScheduledTask -TaskName "th240-lcd" -Settings (New-ScheduledTaskSettingsSet 
 | 옵션 | 설명 |
 |---|---|
 | `--dump` | 진단 정보와 5초간 측정값, 팬 채널 목록 출력 후 종료 |
-| `--fahrenheit` | 화씨로 시작 (트레이 설정에도 저장됨) |
+| `--fahrenheit` | 모니터 창을 화씨로 (설정에도 저장됨, LCD는 섭씨 고정) |
 | `--frame-ms N` | 패널 전송 주기 (기본 200) |
 | `--sensor-ms N` | 센서 갱신 주기 (기본 1000) |
 | `--display-mode 0/1` | Ocypus/Ruituo 패널용 표시 모드 바이트 |
 
 ## 시스템 트레이
 
-실행하면 작업 표시줄 트레이에 아이콘이 생깁니다.
+실행하면 작업 표시줄 트레이에 원형 게이지 아이콘이 생깁니다. 아이콘 가운데 숫자가 현재 CPU 온도이고, 게이지 색은 60°C 미만 파랑, 80°C 미만 주황, 그 이상 빨강입니다.
 
-- **왼쪽 클릭**: 설정 창
+- **왼쪽 클릭**: 모니터 창. 항상 맨 앞에 뜨고, 오른쪽 위 닫기(✕) 버튼을 누르기 전에는 닫히지 않습니다. 머리글을 끌어서 옮길 수 있고, 옮긴 위치는 다음에 열 때도 유지됩니다(실행 중에만). 이미 열려 있으면 맨 앞으로 가져옵니다
+  - CPU / GPU: 온도 게이지, 사용률, 전력, 클럭
+  - 팬 / 펌프: 설정에서 고른 메인보드 헤더의 RPM
+  - 메모리 사용률
+  - 패널 연결 상태
+  - 오른쪽 위 톱니바퀴: 설정 창
+- **설정 창**
   - 언어: 한국어 / English
-  - 온도 단위: 섭씨 / 화씨
+  - 온도 단위: 섭씨 / 화씨. **모니터 창과 트레이에만 적용**되고 LCD는 항상 섭씨입니다 (LCD 온도 칸이 2자리에 단위 표시가 섭씨 고정이라 화씨를 보내면 이상하게 보임. 99를 넘는 값은 99로 표시)
   - CPU 표시 항목: 온도 / 사용률
-  - 팬 / 펌프 RPM: 패널의 FAN, PUMP 칸에 보낼 메인보드 헤더 선택 (창을 열 때의 RPM이 함께 보임, "표시 안 함" 가능)
-- **오른쪽 클릭**: 메뉴 (설정, 종료)
-- 패널이 연결되지 않으면 아이콘 툴팁에 표시됩니다.
+  - 팬 / 펌프 RPM: 패널의 FAN, PUMP 칸에 보낼 메인보드 헤더 선택 (현재 RPM이 함께 보임, "표시 안 함" 가능)
+  - GPU 읽기 (NVIDIA / AMD / Intel): 기본 꺼짐. 패킷에 GPU 칸이 있어 같은 계열의 다른 패널용으로 남겨 둔 기능이며, 끄면 GPU 라이브러리를 불러오지 않고 0을 보냅니다
+- **오른쪽 클릭**: 메뉴 (모니터 열기, 설정, 종료)
+- 패널이 연결되지 않으면 아이콘 툴팁과 모니터 창에 표시됩니다.
 - 설정은 바로 패널에 반영되고 `%LOCALAPPDATA%\th240-lcd\config.txt`에 저장됩니다.
-- 관리자 권한으로 실행되므로 탐색기 재시작 알림(`TaskbarCreated`)을 UIPI 필터에서 허용해 두었고, 로그온 직후 트레이가 늦게 준비돼도 2초마다 다시 등록을 시도합니다.
+- 화면은 Windows 라이트/다크 테마를 따르고, 모니터별 DPI에 맞춰 선명하게 그립니다 (GDI+, 런타임 로드). 둥근 모서리는 Windows 11에서만 적용됩니다.
+- 관리자 권한으로 실행되므로 탐색기 재시작 알림(`TaskbarCreated`)을 UIPI 필터에서 허용해 두었고, 로그온 직후 트레이가 늦게 준비돼도 1초마다 다시 등록을 시도합니다.
 
 CPU 표시 항목을 "사용률"로 고르면 CPU 온도 자리(오프셋 3, 4)에 사용률 값을 넣어 보냅니다. 패널 펌웨어에 의존하지 않는 방식이라 지원하는 모든 PID(2007, 2009, 200A)에서 같게 동작합니다.
 
@@ -106,8 +118,9 @@ CPU 표시 항목을 "사용률"로 고르면 CPU 온도 자리(오프셋 3, 4)�
 
 ```
 lang=ko        # ko | en
-unit=c         # c | f
+unit=c         # c | f (모니터 창만, LCD는 섭씨 고정)
 cpu=temp       # temp | load
+gpu=off        # off | on (GPU 읽기)
 fan=0          # 팬 채널 번호 (--dump 목록) | none
 pump=1         # 펌프 채널 번호 | none
 ```
@@ -154,8 +167,8 @@ Zen 계열(family 17h~1Ah: Ryzen 1000~9000, Threadripper, EPYC)을 CPUID로 감�
 
 - Intel CPU 클럭은 전체 논리 코어의 현재 배수 중 최댓값 × 100MHz, VID는 그 코어의 값입니다.
 - 논리 CPU가 64개를 넘으면(프로세서 그룹 2개 이상) 첫 64개만 읽습니다.
-- GPU는 NVIDIA 첫 번째 장치만 읽습니다.
-- 트레이 아이콘은 Windows 기본 응용 프로그램 아이콘입니다.
+- GPU는 하나만 읽습니다 (온도를 주는 외장 GPU 우선, 없으면 내장 GPU). 실행 중 껐다면 이미 불러온 GPU 라이브러리는 다음 실행까지 메모리에 남습니다.
+- 탐색기에서 보이는 exe 파일 아이콘은 기본 아이콘입니다 (트레이와 창 아이콘만 직접 그림).
 
 ## 라이선스
 
