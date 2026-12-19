@@ -1,4 +1,4 @@
-//! 사용자 설정: 트레이 창에서 바꾸고 %LOCALAPPDATA%\th240-lcd\config.txt 에 저장한다.
+//! 사용자 설정: 트레이 창에서 바꾸고 %LOCALAPPDATA%\jonsbo-lcd\config.txt 에 저장한다.
 //! 패널 루프 스레드와 UI 스레드가 공유하므로 원자 변수로 둔다.
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
@@ -92,7 +92,15 @@ pub fn set_cpu_field(c: CpuField) {
 
 fn path() -> Option<std::path::PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
-    Some(std::path::Path::new(&base).join("th240-lcd").join("config.txt"))
+    let p = std::path::Path::new(&base).join("jonsbo-lcd").join("config.txt");
+    // 예전 이름(th240-lcd) 시절 설정이 있으면 한 번 옮겨 온다
+    if !p.exists() {
+        let old = std::path::Path::new(&base).join("th240-lcd").join("config.txt");
+        if old.exists() && std::fs::create_dir_all(p.parent()?).is_ok() {
+            let _ = std::fs::copy(&old, &p);
+        }
+    }
+    Some(p)
 }
 
 pub fn load() {

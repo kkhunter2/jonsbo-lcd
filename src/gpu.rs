@@ -12,7 +12,7 @@
 use crate::win::*;
 use std::ffi::c_void;
 use std::sync::OnceLock;
-use th240::Readings;
+use jonsbo_lcd::Readings;
 
 pub const VENDOR_NVIDIA: u32 = 0x10DE;
 pub const VENDOR_INTEL: u32 = 0x8086;

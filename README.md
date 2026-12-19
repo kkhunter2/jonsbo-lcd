@@ -1,4 +1,4 @@
-# th240-lcd (JONSBO TH LCD)
+# jonsbo-lcd (JONSBO TH LCD)
 
 JONSBO TH-240 / TH-360 수냉 쿨러 LCD(HID `5131:2007`)용 비공식 경량 드라이버입니다. Rust로 작성했고 실행 파일 하나로 동작합니다.
 
@@ -18,21 +18,21 @@ JONSBO TH-240 / TH-360 수냉 쿨러 LCD(HID `5131:2007`)용 비공식 경량 �
 ## 1. 준비
 
 1. **PawnIO 설치**: https://pawnio.eu 에서 설치 파일을 받아 설치합니다. (서명된 드라이버라 Defender의 WinRing0 차단과 무관합니다.)
-2. **Rust 설치**: https://rustup.rs (MSVC 툴체인 또는 GNU 툴체인 중 하나)
+2. **실행 파일**: [Releases](https://github.com/kkhunter2/jonsbo-lcd/releases)에서 `jonsbo-lcd.exe`를 받거나, 직접 빌드합니다 (Rust: https://rustup.rs, MSVC 툴체인 또는 GNU 툴체인 중 하나)
 
 ## 2. 빌드
 
 ```powershell
-cd th240-lcd
+cd jonsbo-lcd
 cargo build --release                                  # MSVC (VS C++ 빌드 도구 필요)
 cargo +stable-x86_64-pc-windows-gnu build --release    # GNU (VS 불필요)
-# 결과물: target\release\th240-lcd.exe
+# 결과물: target\release\jonsbo-lcd.exe (exe 아이콘은 build.rs가 assets/app.ico를 넣음)
 ```
 
 ## 3. 진단 실행 (관리자 PowerShell)
 
 ```powershell
-.\target\release\th240-lcd.exe --dump
+.\target\release\jonsbo-lcd.exe --dump
 ```
 
 정상이면 다음과 같이 나옵니다. (i9-14900KF + MSI PRO B760M-A DDR4 II 실측)
@@ -62,23 +62,25 @@ PawnIO 접근에는 관리자 권한이 필요하므로 "가장 높은 권한"�
 `schtasks /Create`로 만들면 **"72시간 넘게 실행되면 중지"**와 "배터리 모드에서 중지"가 기본으로 켜집니다. 상주 프로그램이므로 아래처럼 등록하세요.
 
 ```powershell
-$exe = "$env:LOCALAPPDATA\th240-lcd\th240-lcd.exe"   # 원하는 위치로 복사 후 경로 지정
+$exe = "$env:LOCALAPPDATA\jonsbo-lcd\jonsbo-lcd.exe"   # 원하는 위치로 복사 후 경로 지정
 $action   = New-ScheduledTaskAction -Execute $exe
 $trigger  = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
-Register-ScheduledTask -TaskName "th240-lcd" -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force
-Start-ScheduledTask -TaskName "th240-lcd"
+Register-ScheduledTask -TaskName "jonsbo-lcd" -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force
+Start-ScheduledTask -TaskName "jonsbo-lcd"
 ```
 
 이미 `schtasks`로 등록했다면 설정만 고칠 수 있습니다.
 
 ```powershell
-Set-ScheduledTask -TaskName "th240-lcd" -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew)
+Set-ScheduledTask -TaskName "jonsbo-lcd" -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew)
 ```
 
-업데이트: 트레이 메뉴 "종료" → exe 덮어쓰기 → `Start-ScheduledTask -TaskName "th240-lcd"`
-해제: `Unregister-ScheduledTask -TaskName "th240-lcd" -Confirm:$false`
+업데이트: 트레이 메뉴 "종료" → exe 덮어쓰기 → `Start-ScheduledTask -TaskName "jonsbo-lcd"`
+해제: `Unregister-ScheduledTask -TaskName "jonsbo-lcd" -Confirm:$false`
+
+예전 이름(`th240-lcd`)으로 등록했다면: 트레이에서 종료 → `Unregister-ScheduledTask -TaskName "th240-lcd" -Confirm:$false` → 위 방법으로 `jonsbo-lcd`를 등록합니다. 설정(`%LOCALAPPDATA%\th240-lcd\config.txt`)은 처음 실행할 때 새 폴더로 자동으로 옮겨 옵니다.
 
 ## 옵션
 
@@ -108,7 +110,7 @@ Set-ScheduledTask -TaskName "th240-lcd" -Settings (New-ScheduledTaskSettingsSet 
   - GPU 읽기 (NVIDIA / AMD / Intel): 기본 꺼짐. 패킷에 GPU 칸이 있어 같은 계열의 다른 패널용으로 남겨 둔 기능이며, 끄면 GPU 라이브러리를 불러오지 않고 0을 보냅니다
 - **오른쪽 클릭**: 메뉴 (모니터 열기, 설정, 종료)
 - 패널이 연결되지 않으면 아이콘 툴팁과 모니터 창에 표시됩니다.
-- 설정은 바로 패널에 반영되고 `%LOCALAPPDATA%\th240-lcd\config.txt`에 저장됩니다.
+- 설정은 바로 패널에 반영되고 `%LOCALAPPDATA%\jonsbo-lcd\config.txt`에 저장됩니다.
 - 화면은 Windows 라이트/다크 테마를 따르고, 모니터별 DPI에 맞춰 선명하게 그립니다 (GDI+, 런타임 로드). 둥근 모서리는 Windows 11에서만 적용됩니다.
 - 관리자 권한으로 실행되므로 탐색기 재시작 알림(`TaskbarCreated`)을 UIPI 필터에서 허용해 두었고, 로그온 직후 트레이가 늦게 준비돼도 1초마다 다시 등록을 시도합니다.
 
@@ -161,14 +163,13 @@ Zen 계열(family 17h~1Ah: Ryzen 1000~9000, Threadripper, EPYC)을 CPUID로 감�
 
 ## 중복 실행 방지
 
-이름 있는 뮤텍스(`Global\th240-lcd-single-instance`)로 한 번에 하나만 실행됩니다. 이미 실행 중이면 새로 띄운 프로세스는 PawnIO/NVML을 열기 전에 바로 종료됩니다. `--dump`는 패널에 쓰지 않으므로 실행 중에도 함께 쓸 수 있습니다.
+이름 있는 뮤텍스(`Global\jonsbo-lcd-single-instance`)로 한 번에 하나만 실행됩니다. 이미 실행 중이면 새로 띄운 프로세스는 PawnIO/NVML을 열기 전에 바로 종료됩니다. `--dump`는 패널에 쓰지 않으므로 실행 중에도 함께 쓸 수 있습니다.
 
 ## 알려진 제한
 
 - Intel CPU 클럭은 전체 논리 코어의 현재 배수 중 최댓값 × 100MHz, VID는 그 코어의 값입니다.
 - 논리 CPU가 64개를 넘으면(프로세서 그룹 2개 이상) 첫 64개만 읽습니다.
 - GPU는 하나만 읽습니다 (온도를 주는 외장 GPU 우선, 없으면 내장 GPU). 실행 중 껐다면 이미 불러온 GPU 라이브러리는 다음 실행까지 메모리에 남습니다.
-- 탐색기에서 보이는 exe 파일 아이콘은 기본 아이콘입니다 (트레이와 창 아이콘만 직접 그림).
 
 ## 라이선스
 

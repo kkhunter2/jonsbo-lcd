@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
-use th240::Readings;
+use jonsbo_lcd::Readings;
 
 type HWND = HANDLE;
 type WndProc = unsafe extern "system" fn(HWND, u32, usize, isize) -> isize;
@@ -643,7 +643,7 @@ unsafe fn open_monitor(api: &Api) {
     let anchor = saved.map_or(pt, |(x, y)| POINT { x, y });
     let hwnd = (api.CreateWindowExW)(
         WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-        wide("th240-monitor").as_ptr(),
+        wide("jonsbo-monitor").as_ptr(),
         wide(settings::text().app).as_ptr(),
         WS_POPUP,
         anchor.x, anchor.y, 1, 1,
@@ -928,7 +928,7 @@ unsafe fn open_settings(api: &Api) {
     (api.GetCursorPos)(&mut pt);
     let hwnd = (api.CreateWindowExW)(
         0,
-        wide("th240-settings").as_ptr(),
+        wide("jonsbo-settings").as_ptr(),
         wide(settings::text().settings_title).as_ptr(),
         SETTINGS_STYLE,
         pt.x, pt.y, 1, 1, // 커서가 있는 모니터의 DPI를 받도록 작게 만든 뒤 크기를 잡는다
@@ -1200,10 +1200,10 @@ pub fn run() -> Result<(), &'static str> {
         if let Some(f) = api.SetProcessDpiAwarenessContext {
             f(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
-        let tray_cls = wide("th240-tray");
+        let tray_cls = wide("jonsbo-tray");
         register(api, &tray_cls, tray_proc);
-        register(api, &wide("th240-monitor"), monitor_proc);
-        register(api, &wide("th240-settings"), settings_proc);
+        register(api, &wide("jonsbo-monitor"), monitor_proc);
+        register(api, &wide("jonsbo-settings"), settings_proc);
         TASKBAR_CREATED.store((api.RegisterWindowMessageW)(wide("TaskbarCreated").as_ptr()) as isize, Ordering::Relaxed);
 
         // 보이지 않는 최상위 창 (메시지 전용 창은 TaskbarCreated 브로드캐스트를 못 받음)
@@ -1223,8 +1223,8 @@ pub fn run() -> Result<(), &'static str> {
         update_tray(api, hwnd, true);
         // 1초마다 아이콘 갱신. 로그온 직후 탐색기가 늦게 떠서 등록이 실패했으면 이때 다시 시도한다.
         (api.SetTimer)(hwnd, 1, 1000, std::ptr::null());
-        // 화면 확인용: TH240_OPEN=monitor|settings 이면 시작하자마자 연다
-        if let Ok(v) = std::env::var("TH240_OPEN") {
+        // 화면 확인용: JONSBO_OPEN=monitor|settings 이면 시작하자마자 연다
+        if let Ok(v) = std::env::var("JONSBO_OPEN") {
             (api.PostMessageW)(hwnd, WM_APP_OPEN, (v == "settings") as usize, 0);
         }
 

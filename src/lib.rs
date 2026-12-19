@@ -1,4 +1,4 @@
-//! JONSBO TH-240 패널 프로토콜 (OS 독립 부분).
+//! JONSBO TH-240/360 패널 프로토콜 (OS 독립 부분).
 //! 출처: danieyal/jonsbolite reverse-engineering/PROTOCOL.md
 //! 64바이트 페이로드, 모든 값은 10진수를 /100, %100 으로 쪼개서 바이트에 담는다.
 

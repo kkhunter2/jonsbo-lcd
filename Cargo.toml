@@ -1,16 +1,16 @@
 [package]
-name = "th240-lcd"
+name = "jonsbo-lcd"
 version = "0.1.0"
 edition = "2021"
-description = "Lightweight JONSBO TH-240 LCD driver (HID 5131:2007) with PawnIO sensors"
+description = "Lightweight JONSBO TH-240/360 cooler LCD driver (HID 5131:2007) with PawnIO sensors"
 license = "MIT"
 
 [lib]
-name = "th240"
+name = "jonsbo_lcd"
 path = "src/lib.rs"
 
 [[bin]]
-name = "th240-lcd"
+name = "jonsbo-lcd"
 path = "src/main.rs"
 
 [dependencies]

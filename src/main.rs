@@ -12,7 +12,7 @@ mod ui;
 mod win;
 
 use std::time::{Duration, Instant};
-use th240::{describe, pack, LocalTime, TempUnit};
+use jonsbo_lcd::{describe, pack, LocalTime, TempUnit};
 
 struct Opts {
     dump: bool,
@@ -34,7 +34,7 @@ fn parse() -> Opts {
             "--display-mode" => o.display_mode = it.next().and_then(|v| v.parse().ok()).unwrap_or(0),
             _ => {
                 console();
-                println!("th240-lcd [--dump] [--fahrenheit] [--frame-ms 200] [--sensor-ms 1000] [--display-mode 0|1]");
+                println!("jonsbo-lcd [--dump] [--fahrenheit] [--frame-ms 200] [--sensor-ms 1000] [--display-mode 0|1]");
                 std::process::exit(2);
             }
         }
@@ -61,12 +61,12 @@ fn now_local() -> LocalTime {
 }
 
 fn single_instance() -> Option<win::Handle> {
-    let name = win::wide(r"Global\th240-lcd-single-instance");
+    let name = win::wide(r"Global\jonsbo-lcd-single-instance");
     let h = unsafe { win::CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
     let err = unsafe { win::GetLastError() };
     if h.is_null() {
         // Global 이름 생성 권한이 없으면(비관리자) 세션 단위로 재시도
-        let name = win::wide(r"Local\th240-lcd-single-instance");
+        let name = win::wide(r"Local\jonsbo-lcd-single-instance");
         let h = unsafe { win::CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
         let err = unsafe { win::GetLastError() };
         if h.is_null() || err == win::ERROR_ALREADY_EXISTS {
@@ -195,7 +195,7 @@ fn panel_loop(mut s: sensors::Sensors, frame_ms: u64, sensor_ms: u64, display_mo
 /// TH-240/360 LCD는 온도 칸이 2자리이고 단위 표시가 섭씨 고정이라 화씨(대부분 3자리,
 /// 단위 바이트도 반영 안 됨)를 보내면 엉뚱하게 보인다. 그래서 LCD는 항상 섭씨로 보내고,
 /// 화씨 설정은 모니터 창·트레이에만 적용한다. 같은 이유로 2자리를 넘는 값은 99로 묶는다.
-fn build_frame(r: &th240::Readings, display_mode: u8) -> [u8; 64] {
+fn build_frame(r: &jonsbo_lcd::Readings, display_mode: u8) -> [u8; 64] {
     let mut p = pack(r, TempUnit::Celsius, display_mode, &now_local());
     p[3] = p[3].min(99);
     if settings::cpu_field() == settings::CpuField::Load {

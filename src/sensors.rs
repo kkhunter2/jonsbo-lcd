@@ -7,7 +7,7 @@
 use crate::win::*;
 use std::ffi::c_void;
 use std::time::Instant;
-use th240::Readings;
+use jonsbo_lcd::Readings;
 
 static INTEL_MSR_BIN: &[u8] = include_bytes!("../assets/IntelMSR.bin");
 static AMD_FAMILY17_BIN: &[u8] = include_bytes!("../assets/AMDFamily17.bin");

@@ -656,6 +656,62 @@ pub fn make_icon(size: i32, frac: f32, color: u32, label: Option<&str>) -> HANDL
 
 #[cfg(test)]
 mod tests {
+    /// 실행 파일 아이콘(assets/app.ico)을 다시 만든다. 트레이 아이콘과 같은 게이지 모양.
+    /// `cargo test --release write_app_ico -- --ignored` 로 실행, build.rs가 exe에 넣는다.
+    #[test]
+    #[ignore]
+    fn write_app_ico() {
+        let sizes = [16, 20, 24, 32, 40, 48, 64, 128];
+        let mut images = Vec::new();
+        for s in sizes {
+            let px = super::icon_pixels(s, 0.62, super::DARK.accent, Some("°C")).expect("GDI+");
+            // 32비트 BMP 아이콘: 헤더(높이 2배) + 아래에서 위로 BGRA + AND 마스크
+            let mut b = Vec::new();
+            for v in [40u32, s as u32, 2 * s as u32] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&32u16.to_le_bytes());
+            let mask_row = ((s as usize).div_ceil(32)) * 4;
+            let img = (s * s * 4) as usize + mask_row * s as usize;
+            for v in [0u32, img as u32, 0, 0, 0, 0] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            for y in (0..s as usize).rev() {
+                for x in 0..s as usize {
+                    b.extend_from_slice(&px[y * s as usize + x].to_le_bytes());
+                }
+            }
+            for y in (0..s as usize).rev() {
+                let mut row = vec![0u8; mask_row];
+                for x in 0..s as usize {
+                    if px[y * s as usize + x] >> 24 == 0 {
+                        row[x / 8] |= 0x80 >> (x % 8);
+                    }
+                }
+                b.extend_from_slice(&row);
+            }
+            images.push((s, b));
+        }
+        let mut ico = Vec::new();
+        for v in [0u16, 1, images.len() as u16] {
+            ico.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut off = 6 + 16 * images.len();
+        for (s, b) in &images {
+            ico.extend_from_slice(&[*s as u8, *s as u8, 0, 0]);
+            ico.extend_from_slice(&1u16.to_le_bytes());
+            ico.extend_from_slice(&32u16.to_le_bytes());
+            ico.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            ico.extend_from_slice(&(off as u32).to_le_bytes());
+            off += b.len();
+        }
+        for (_, b) in &images {
+            ico.extend_from_slice(b);
+        }
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app.ico"), ico).unwrap();
+    }
+
     /// ICON_OUT 폴더가 있으면 아이콘 픽셀을 원시 ARGB로 저장한다 (눈으로 확인용).
     #[test]
     fn icon_renders() {
